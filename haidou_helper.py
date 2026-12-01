@@ -35,8 +35,8 @@ import urllib.request
 from collections import Counter
 
 
-APP_VERSION = "5.19.1"
-APP_BUILD = 2026112603         # 同一个版本号重新发布时用（version.json 的 build 比较大也会更新）
+APP_VERSION = "5.20.0"
+APP_BUILD = 2026113001         # 同一个版本号重新发布时用（version.json 的 build 比较大也会更新）
 REPO_URL = "https://github.com/mingxintan-coder/haidou-helper"
 # 新版本检查：只读取版本号并提醒，不会自动下载或替换程序（jsDelivr 是 GitHub 连不上时的备用镜像）
 VERSION_URLS = ["https://api.github.com/repos/mingxintan-coder/haidou-helper/contents/version.json?ref=main",
@@ -5821,198 +5821,6 @@ TR_ADEAD = {
     "hook": ("钩子不在：别指望先手，守着打", "Our hook is dead: play defensively"),
 }
 
-
-class Speaker:
-    """5.18：语音播报。另开一个 Python 小程序（同一个 haidou_helper.py 加 --speak-child），
-       用 Windows 自带的语音（SAPI）念；只出声音，不碰游戏。5.15 用的是隐藏的 PowerShell，会被防毒软件当成威胁，已拿掉。
-       电脑里没有对应语言的语音（Speech\\Voices 里找不到）就不出声（ok = False）。"""
-
-    def __init__(self):
-        self.proc = None
-        self.ok = None                 # None = 还没启动，True = 可以说话，False = 没有语音 / 启动不了
-        self.voice = ""
-        self.enabled = True
-        self.last_t = 0.0
-        self.last_pri = 0
-        self.said = {}                 # key -> 上次说的时间
-
-    @staticmethod
-    def find_voice(want_en=False):
-        """在登录档里找 SAPI 语音 → (语言代码, 名字) 或 None。中文：804（简体）优先，没有就 404（繁体）"""
-        if os.name != "nt":
-            return None
-        try:
-            import winreg
-        except ImportError:
-            return None
-        found = []
-        for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
-            try:
-                root = winreg.OpenKey(hive, r"SOFTWARE\Microsoft\Speech\Voices\Tokens")
-            except OSError:
-                continue
-            i = 0
-            while True:
-                try:
-                    name = winreg.EnumKey(root, i)
-                except OSError:
-                    break
-                i += 1
-                try:
-                    attrs = winreg.OpenKey(root, name + r"\Attributes")
-                    lang = str(winreg.QueryValueEx(attrs, "Language")[0]).lower()
-                    found.append((lang, name))
-                except OSError:
-                    continue
-        for code in (("409", "809") if want_en else ("804", "404", "c04")):
-            for lang, name in found:
-                if code in lang.split(";"):
-                    return code, name
-        return None
-
-    def start(self):
-        if self.proc is not None or self.ok is False:
-            return
-        self.starts = getattr(self, "starts", 0) + 1
-        if self.starts > 3:                       # 小程序一直死掉：放弃，不再重开
-            self.ok = False
-            return
-        if sys.platform == "darwin":                  # 5.19：Mac 用系统自带的 say；每句开一次，新的一句打断旧的
-            self.mac_voice = self.mac_find_voice()
-            self.ok = self.mac_voice is not None
-            return
-        v = self.find_voice(LANG == "en")
-        if not v:
-            self.ok = False
-            return
-        try:
-            import subprocess
-            exe = sys.executable or "python"
-            pyw = os.path.join(os.path.dirname(exe), "pythonw.exe")
-            if os.path.exists(pyw):
-                exe = pyw
-            self.proc = subprocess.Popen([exe, os.path.abspath(__file__), "--speak-child", v[0]],
-                                         stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                         creationflags=0x08000000)
-            self.ok, self.voice = True, v[1]
-        except Exception:  # noqa
-            self.ok, self.proc = False, None
-
-    @staticmethod
-    def mac_find_voice():
-        """Mac：say -v ? 列出语音，找中文（zh_CN / zh_TW / zh_HK）或英文的 → 名字；没有 → None"""
-        try:
-            import subprocess
-            out = subprocess.run(["say", "-v", "?"], capture_output=True, text=True, timeout=10).stdout or ""
-        except Exception:  # noqa
-            return None
-        want = ("en_US", "en_GB") if LANG == "en" else ("zh_CN", "zh_TW", "zh_HK")
-        for code in want:
-            for line in out.splitlines():
-                mt = re.match(r"^(.+?)\s{2,}" + code + r"\b", line)
-                if mt:
-                    return mt.group(1).strip()
-        return None
-
-    def mac_say(self, text):
-        import subprocess
-        try:
-            if self.proc and self.proc.poll() is None:
-                self.proc.terminate()
-        except Exception:  # noqa
-            pass
-        try:
-            self.proc = subprocess.Popen(["say", "-v", self.mac_voice, "-r", "230", text],
-                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            return True
-        except Exception:  # noqa
-            self.ok = False
-            return False
-
-    @staticmethod
-    def clean(text):
-        """读出来之前：去掉括号里的补充、符号"""
-        text = re.sub(r"[（(][^）)]*[）)]", "", str(text or ""))
-        text = re.sub(r"[「」|·→]", " ", text)
-        return re.sub(r"\s+", " ", text).strip()
-
-    def say(self, text, key, pri=50, repeat=40.0, now=None):
-        """同一件事 repeat 秒内不重复；两句话至少隔 4 秒，除非新的更要紧。回传有没有说"""
-        now = time.time() if now is None else now
-        text = self.clean(text)
-        if not self.enabled or not text or self.ok is False:
-            return False
-        if now - self.said.get(key, 0) < repeat:
-            return False
-        if now - self.last_t < 4 and pri <= self.last_pri:
-            return False
-        self.said[key] = now
-        self.last_t, self.last_pri = now, pri
-        if len(self.said) > 300:
-            self.said = {k: v for k, v in self.said.items() if now - v < 120}
-        if sys.platform == "darwin":
-            if self.ok is None:
-                self.start()
-            return bool(self.ok) and self.mac_say(text)
-        if self.proc is None:
-            self.start()
-        if self.proc is None:
-            return False
-        if self.proc.poll() is not None:          # 小程序已经结束了：下一句再开
-            self.proc = None
-            return False
-        try:
-            self.proc.stdin.write((text.replace("\n", " ") + "\n").encode("utf-8"))
-            self.proc.stdin.flush()
-            return True
-        except Exception:  # noqa
-            self.proc = None
-            return False
-
-    def stop(self):
-        try:
-            if self.proc:
-                self.proc.stdin.close()
-                self.proc.terminate()
-        except Exception:  # noqa
-            pass
-        self.proc = None
-
-
-def speak_child(lang_code):
-    """语音小程序：一行一句，从 stdin 读进来，交给 Windows 的 SAPI 念（ctypes 直接叫 COM，不用 PowerShell）。
-       新的一句会打断还没念完的旧句子。出错就结束（主程序下次要说话时会再开）"""
-    import ctypes
-    from ctypes import wintypes
-    ole32 = ctypes.windll.ole32
-    ole32.CoInitializeEx(None, 2)                      # COINIT_APARTMENTTHREADED
-
-    class GUID(ctypes.Structure):
-        _fields_ = [("a", wintypes.DWORD), ("b", wintypes.WORD), ("c", wintypes.WORD), ("d", ctypes.c_ubyte * 8)]
-
-    def guid(txt):
-        g = GUID()
-        ole32.CLSIDFromString(ctypes.c_wchar_p(txt), ctypes.byref(g))
-        return g
-    clsid, iid = guid("{96749377-3391-11D2-9EE3-00C04F797396}"), guid("{6C44DF74-72B9-4992-A1EC-EF996E0422D4}")
-    voice = ctypes.c_void_p()
-    if ole32.CoCreateInstance(ctypes.byref(clsid), None, 0x17, ctypes.byref(iid), ctypes.byref(voice)) != 0 or not voice:
-        return
-    vt = ctypes.cast(voice, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p)))[0]
-    speak = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, ctypes.c_wchar_p, wintypes.DWORD, ctypes.c_void_p)(vt[20])
-    set_rate = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, ctypes.c_long)(vt[28])
-    set_rate(voice, 2)
-    SPF = 1 | 2 | 8                                    # 非同步 + 打断旧的 + 文字里有 XML（指定语言）
-    try:
-        stdin = sys.stdin.buffer if sys.stdin is not None else os.fdopen(0, "rb")   # pythonw 有时没有 sys.stdin
-    except Exception:  # noqa
-        return
-    for raw in iter(stdin.readline, b""):
-        txt = raw.decode("utf-8", "ignore").strip()
-        if not txt:
-            continue
-        txt = txt.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-        speak(voice, '<voice required="Language={0}">{1}</voice>'.format(lang_code, txt), SPF, None)
 
 class Engine:
     def __init__(self, gd, source, interval=1.5, stats=None):
@@ -12832,13 +12640,6 @@ def run_overlay(engine, alpha=0.92, scanner=None, scale=None):
     """紧凑悬浮窗：出装 / 增幅 / 玩法 三个分页，一次只看一页；平时收成一行。"""
     import tkinter as tk
     import tkinter.font as tkfont
-    import atexit
-    speaker = Speaker()                    # 5.15：语音播报
-    speaker.enabled = load_ui_cfg().get("voice", True)
-    if speaker.enabled:
-        speaker.start()
-    atexit.register(speaker.stop)
-
     # ---------- 5.0：设计系统 ----------
     # 在游戏画面旁边一眼扫过：底色压暗、只有一个强调色（海克斯青），黄 / 红只用在「要注意」，
     # 不用卡片套卡片：区块之间用 1px 细线分开；数字用等宽数字字体，搜索代号用等宽字体（是资料，不是装饰）
@@ -13261,27 +13062,8 @@ def run_overlay(engine, alpha=0.92, scanner=None, scale=None):
         return {"verb": verb, "what": what, "sub": sub, "tip": tip.strip(), "col": col, "copy": copy, "kind": kind,
                 "short": short}
 
-    def speak_now(rec, ni):
-        """5.15：把要紧的事读出来（三选一选哪张 / 阵亡时买什么 / 紧急的实时决策）"""
-        if not speaker.enabled or not ni:
-            return
-        k = ni.get("kind")
-        if k == "aug":
-            speaker.say(ni["what"], "aug:" + ni["what"], 99, repeat=90)
-        elif k == "buy":
-            speaker.say(ni["verb"] + " " + ni["what"], "buy:" + ni["what"], 60, repeat=120)
-        elif k == "now":
-            nw = rec.get("now") or {}
-            if nw.get("pri", 0) >= 50:
-                head = re.split(r" · |（|\(", nw["verb"])[0]
-                speaker.say(head + "，" + nw["what"], nw["key"], nw["pri"], repeat=60 if nw["key"].startswith(("d_", "skill")) else 40)
-
     def update_now(rec):
         ni = now_info(rec)
-        try:
-            speak_now(rec, ni)
-        except Exception:  # noqa
-            log_crash("speak failed", sys.exc_info())
         try:
             update_hud(rec, ni)
         except Exception:  # noqa
@@ -14226,32 +14008,6 @@ def run_overlay(engine, alpha=0.92, scanner=None, scale=None):
         if current.get("rec"):
             show(current["rec"], flash=False)
     menu.add_checkbutton(label=tr("显示战况条（连招 / 战局 / 威胁 / 玩法）"), variable=brief_var, command=toggle_brief)
-    voice_var = tk.BooleanVar(value=speaker.enabled)
-
-    def toggle_voice():
-        speaker.enabled = bool(voice_var.get())
-        c = load_ui_cfg()
-        c["voice"] = speaker.enabled
-        save_ui_cfg(c)
-        if speaker.enabled:
-            speaker.start()
-            root.after(2500, lambda: voice_check(True))
-
-    def voice_check(test=False):
-        if speaker.enabled and speaker.ok is False:
-            import tkinter.messagebox as mb
-            mb.showinfo(tr("海斗助手"), tr("Windows 里没有装中文语音，所以读不出来。\n到 设置 → 时间和语言 → 语言和区域 → 添加「中文（简体）」，勾上「文本转语音」，装好后重开助手。"))
-        elif test and speaker.ok:
-            speaker.say(tr("语音播报已打开"), "test", 99, repeat=0)
-    menu.add_checkbutton(label=tr("语音播报（把要紧的提示读出来）"), variable=voice_var, command=toggle_voice)
-
-    def voice_first_check():
-        if speaker.enabled and speaker.ok is False and not load_ui_cfg().get("voice_warned"):
-            c = load_ui_cfg()
-            c["voice_warned"] = True
-            save_ui_cfg(c)
-            voice_check()
-    root.after(8000, voice_first_check)
     live_now_var = tk.BooleanVar(value=getattr(engine, "live_now", True))
 
     def toggle_live_now():
@@ -15481,9 +15237,5 @@ def main():
 
 if __name__ == "__main__":
     if len(sys.argv) >= 2 and sys.argv[1] == "--speak-child":
-        try:
-            speak_child(sys.argv[2] if len(sys.argv) > 2 else "804")
-        except Exception:  # noqa
-            pass
-        sys.exit(0)
+        sys.exit(0)                       # 5.20：语音功能已拿掉；旧版本还开着时可能叫这个，直接结束
     main()
