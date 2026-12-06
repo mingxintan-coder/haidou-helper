@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>海斗英雄图鉴</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 对局间隙掏出手机查一眼的随身手册，快、准、不啰嗦
+   IDEA: 海克斯科技的英雄档案卡 —— 深蓝金边的游戏内图鉴
+   PICTURE: 顶部是全部英雄头像墙，点进去是一张英雄档案
+   COLOUR and TYPE: 海克斯青 + 金边 + 深蓝夜色（浅色版是羊皮纸白底）；Noto Sans SC 900 做标题
+   LAYOUT: 手机一栏；宽屏时左边头像墙、右边档案并排 */
+:root{color-scheme:light dark;
+--bg:light-dark(#f4f1ea,#0a1018);--panel:light-dark(#ffffff,#111a26);--raise:light-dark(#ebe6da,#182433);
+--ink:light-dark(#0f1a26,#e9eef3);--sub:light-dark(#5a6573,#8fa0b2);--line:light-dark(#d9d2c2,#24344a);
+--hex:light-dark(#08807a,#2fd6cf);--gold:light-dark(#8a6a2c,#c9a96a);--good:light-dark(#1d7a4a,#5fd39a);--bad:light-dark(#b23a3a,#ef7b7b);
+--pri:light-dark(#7a3fb0,#c68bff);}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;overflow-x:clip}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--hex);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{position:sticky;top:0;z-index:5;background:var(--bg);padding:12px max(4vw,14px) 10px;border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:baseline;gap:10px;margin:0 0 8px}
+.brand h1{font-size:22px;font-weight:900;margin:0;letter-spacing:.02em}
+.brand span{font-size:13px;color:var(--sub)}
+.search{width:100%;height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel);padding:0 14px;font-size:16px}
+.chips{display:flex;gap:6px;overflow-x:auto;padding-top:8px;scrollbar-width:none}
+.chip{flex:none;height:34px;padding:0 13px;border-radius:17px;border:1px solid var(--line);background:var(--panel);font-size:14px;cursor:pointer}
+.chip[aria-pressed=true]{background:var(--hex);border-color:var(--hex);color:light-dark(#fff,#04201f);font-weight:700}
+.wrap{display:grid;grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){.wrap{grid-template-columns:minmax(0,420px) minmax(0,1fr)}.list{height:calc(100vh - 128px);overflow-y:auto;position:sticky;top:128px}}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:10px;padding:14px max(4vw,14px) 40px}
+.tile{display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px 2px;border:0;background:none;cursor:pointer;border-radius:10px}
+.tile img{width:58px;height:58px;border-radius:10px;border:2px solid var(--line)}
+.tile[aria-current=true] img{border-color:var(--gold);box-shadow:0 0 0 3px color-mix(in srgb,var(--gold) 30%,transparent)}
+.tile b{font-size:13px;font-weight:500;line-height:1.2;text-align:center}
+.tile i{font-style:normal;font-size:12px;color:var(--sub);font-variant-numeric:tabular-nums}
+.tile i.hi{color:var(--good)}.tile i.lo{color:var(--bad)}
+.empty{padding:30px;color:var(--sub)}
+</style>
+<header class="top">
+  <div class="brand"><h1>海斗英雄图鉴</h1><span id="ver">读取中…</span></div>
+  <input class="search" id="q" type="search" placeholder="搜英雄：名字、称号或拼写（例：犽宿、Yasuo）" autocomplete="off">
+  <div class="chips" id="chips"></div>
+</header>
+<div class="wrap">
+<section class="list"><div class="grid" id="grid"></div></section>
+<style>
+.card{padding:16px max(4vw,14px) 48px;display:none}
+.card.on{display:block}
+@media(max-width:899px){.card.on{position:fixed;inset:0;z-index:10;background:var(--bg);overflow-y:auto}}
+.back{height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--panel);cursor:pointer;margin-bottom:12px}
+@media(min-width:900px){.back{display:none}}
+.hero{display:grid;grid-template-columns:96px minmax(0,1fr);gap:16px;align-items:center;background:linear-gradient(135deg,var(--raise),var(--panel));border:1px solid var(--line);border-radius:16px;padding:16px;position:relative;overflow:hidden}
+.hero::after{content:"";position:absolute;right:-40px;top:-40px;width:180px;height:180px;border:2px solid color-mix(in srgb,var(--gold) 35%,transparent);transform:rotate(30deg);border-radius:28px}
+.hero img{width:96px;height:96px;border-radius:14px;border:3px solid var(--gold)}
+.hero h2{font-size:clamp(28px,7vw,40px);line-height:1.05;margin:0;font-weight:900}
+.hero .t{color:var(--sub);font-size:15px}
+.stats{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:8px;font-size:14px}
+.stats b{font-size:20px;font-weight:900;font-variant-numeric:tabular-nums}
+.meter{height:6px;border-radius:3px;background:var(--line);margin-top:8px;position:relative;max-width:260px}
+.meter span{position:absolute;inset:0 auto 0 0;border-radius:3px;background:var(--hex)}
+.meter em{position:absolute;left:50%;top:-3px;width:2px;height:12px;background:var(--sub)}
+.tabs{display:flex;gap:6px;overflow-x:auto;margin:14px 0 4px;position:sticky;top:0;background:var(--bg);padding:8px 0;z-index:2}
+.tabs a{flex:none;padding:6px 14px;border-radius:16px;background:var(--raise);color:var(--ink);text-decoration:none;font-size:14px}
+.sec{margin-top:18px;scroll-margin-top:60px}
+.sec h3{font-size:18px;margin:0 0 8px;color:var(--hex);font-weight:900}
+.sec .note{font-size:13px;color:var(--sub);margin:-4px 0 8px}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.box+.box{margin-top:8px}
+.keys{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+.k{display:inline-grid;place-items:center;min-width:30px;height:30px;padding:0 6px;border-radius:7px;background:var(--raise);border:1px solid var(--gold);font-weight:900;font-size:14px}
+.arr{color:var(--sub)}
+.kn{font-size:13px;color:var(--sub);margin-top:4px}
+.ab{display:grid;grid-template-columns:46px minmax(0,1fr);gap:10px}
+.ab .k{width:46px;height:46px;font-size:15px}
+.ab h4{margin:0;font-size:16px}
+.ab p{margin:2px 0 0;font-size:14px;color:var(--sub)}
+.ab small{font-size:12px;color:var(--gold);white-space:nowrap}
+.row{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-top:1px solid var(--line);font-size:15px}
+.row:first-child{border-top:0}
+.row .n{color:var(--sub);font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.d{font-weight:900;font-variant-numeric:tabular-nums;white-space:nowrap;min-width:58px;text-align:right}
+.d.up{color:var(--good)}.d.dn{color:var(--bad)}
+.rar{display:inline-block;font-size:12px;font-weight:700;padding:1px 8px;border-radius:9px;margin:10px 0 2px}
+.r2{background:color-mix(in srgb,var(--pri) 18%,transparent);color:var(--pri)}
+.r1{background:color-mix(in srgb,var(--gold) 20%,transparent);color:var(--gold)}
+.r0{background:color-mix(in srgb,var(--sub) 18%,transparent);color:var(--sub)}
+.build{display:flex;flex-wrap:wrap;gap:4px;align-items:center;font-weight:500}
+.pill{padding:3px 10px;border-radius:14px;background:var(--raise);font-size:14px}
+.foot{font-size:12px;color:var(--sub);margin-top:26px;line-height:1.7}
+</style>
+<article class="card" id="card" aria-live="polite"></article>
+</div>
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pct=(x,d=1)=>(x*100).toFixed(d)+'%';
+const sgn=x=>(x>=0?'+':'')+(x*100).toFixed(1)+'%';
+const games=n=>n>=10000?(n/10000).toFixed(n>=1e6?0:1)+' 万局':n+' 局';
+const ROLES=['全部','战士','法师','刺客','坦克','射手','辅助'];
+let DATA=[],META={},role='全部',cur=null;
+try{role=localStorage.getItem('codex-role')||'全部'}catch(e){}
+
+function chips(){
+  $('#chips').innerHTML=ROLES.map(r=>`<button class="chip" aria-pressed="${r===role}" data-r="${esc(r)}">${esc(r)}</button>`).join('');
+}
+function grid(){
+  const q=$('#q').value.trim().toLowerCase();
+  const list=DATA.filter(c=>(role==='全部'||c.tags.includes(role))&&(!q||c.name.includes(q)||c.title.includes(q)||c.id.toLowerCase().includes(q)));
+  $('#grid').innerHTML=list.length?list.map(c=>`<button class="tile" data-id="${esc(c.id)}" aria-current="${cur&&cur.id===c.id}">
+    <img src="${c.icon}" alt="" width="58" height="58" loading="lazy"><b>${esc(c.name)}</b>
+    <i class="${c.wr>=.53?'hi':c.wr<.47?'lo':''}">${pct(c.wr)}</i></button>`).join(''):'<p class="empty">没有找到这个英雄</p>';
+}
+function combos(c){
+  if(!c.combos.length&&!c.style)return '<div class="box">这个英雄还没有整理连招，先看下面的技能说明。</div>';
+  return c.combos.map(x=>`<div class="box"><div class="keys">${x.keys.map((k,i)=>(i?'<span class="arr">→</span>':'')+`<span class="k">${esc(k==='A'?'平A':k)}</span>`).join('')}</div>
+    <div class="kn">${esc(x.names.filter(Boolean).join(' → '))}</div><div>${esc(x.note)}</div></div>`).join('')
+    +(c.style?`<div class="box"><b>玩法：</b>${esc(c.style)}</div>`:'');
+}
+function kit(c){
+  return c.kit.map(a=>`<div class="box ab"><span class="k">${esc(a.k)}</span><div>
+    <h4>${esc(a.n)} ${a.cd?`<small>冷却 ${esc(a.cd)} 秒</small>`:''}</h4><p>${esc(a.d)}</p></div></div>`).join('');
+}
+function builds(c){
+  const core=c.cores.map((b,i)=>`<div class="row"><div class="build">${b.items.map((n,j)=>(j?'<span class="arr">→</span>':'')+`<span class="pill">${esc(n)}</span>`).join('')}</div>
+    <span class="n">${pct(b.wr)} · ${games(b.g)}</span></div>`).join('');
+  const pop=c.boots.map(b=>`<div class="row"><span>${esc(b.n)}</span><span class="n">${pct(b.wr)} · ${games(b.g)}</span></div>`).join('');
+  return `<div class="box">${core||'没有数据'}</div><p class="note" style="margin:12px 0 6px">最常出的装备（局末持有；赢的局通常装备多，胜率只看谁高谁低）</p><div class="box">${pop||'没有数据'}</div>`;
+}
+function augs(c){
+  const name={2:'棱彩',1:'黄金',0:'白银'};
+  let h='';
+  for(const r of [2,1,0]){const rows=c.augs[r]||[];if(!rows.length)continue;
+    h+=`<span class="rar r${r}">${name[r]}</span><div class="box">`+rows.map(a=>`<div class="row"><span>${esc(a[0])}</span><span><span class="n">${games(a[2])}</span> <span class="d up">${sgn(a[1])}</span></span></div>`).join('')+'</div>';}
+  if(c.avoid.length)h+=`<span class="rar r0">别拿</span><div class="box">`+c.avoid.map(a=>`<div class="row"><span>${esc(a[0])}</span><span><span class="n">${games(a[2])}</span> <span class="d dn">${sgn(a[1])}</span></span></div>`).join('')+'</div>';
+  return h||'<div class="box">没有数据</div>';
+}
+function show(id,push){
+  const c=DATA.find(x=>x.id===id);const card=$('#card');
+  if(!c){cur=null;card.classList.remove('on');grid();return}
+  cur=c;
+  const w=Math.max(0,Math.min(1,(c.wr-.4)/.2));
+  card.innerHTML=`<button class="back" id="back">← 全部英雄</button>
+  <div class="hero"><img src="${c.icon}" alt="" width="96" height="96"><div>
+    <h2>${esc(c.name)}</h2><div class="t">${esc(c.title)} · ${esc(c.tags.join(' / '))}</div>
+    <div class="stats"><span>海斗胜率 <b>${pct(c.wr)}</b></span><span>排名 <b>${c.rank}</b>/${DATA.length}</span><span>${games(c.g)}</span></div>
+    <div class="meter" title="40% ～ 60%，中线是 50%"><span style="width:${(w*100).toFixed(0)}%"></span><em></em></div></div></div>
+  <nav class="tabs"><a href="#${esc(c.id)}" data-go="s-combo">连招</a><a href="#${esc(c.id)}" data-go="s-kit">技能</a><a href="#${esc(c.id)}" data-go="s-build">出装</a><a href="#${esc(c.id)}" data-go="s-aug">增幅</a></nav>
+  <section class="sec"><h3>召唤师技能</h3><div class="box build">${c.spells.map(s=>`<span class="pill">${esc(s)}</span>`).join('<span class="arr">＋</span>')||'没有数据'}</div></section>
+  <section class="sec" id="s-combo"><h3>连招和玩法</h3>${combos(c)}</section>
+  <section class="sec" id="s-kit"><h3>技能</h3>${kit(c)}</section>
+  <section class="sec" id="s-build"><h3>推荐出装</h3><p class="note">前三件的组合，按胜率（往英雄平均收缩后）排</p>${builds(c)}</section>
+  <section class="sec" id="s-aug"><h3>推荐增幅</h3><p class="note">拿了比这个英雄平均胜率高多少（1000 局以上、按局数收缩）</p>${augs(c)}</section>
+  <p class="foot">数据：英雄 / 增幅 / 出装来自 AramHex 国服 ${esc(META.ah_patch)}（${esc(META.ah_window)}，${games(META.ah_games||0)}，CC BY-NC 4.0）；技能来自 Riot Data Dragon ${esc(META.ver)}（马来西亚中文）。连招为海斗助手整理。非 Riot 官方。</p>`;
+  card.classList.add('on');card.scrollTop=0;
+  if(window.innerWidth>=900)window.scrollTo({top:0});
+  if(push&&location.hash!=='#'+c.id)history.pushState(null,'','#'+c.id);
+  grid();
+}
+$('#chips').addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b)return;role=b.dataset.r;try{localStorage.setItem('codex-role',role)}catch(_){}chips();grid()});
+$('#q').addEventListener('input',grid);
+$('#grid').addEventListener('click',e=>{const t=e.target.closest('.tile');if(t)show(t.dataset.id,true)});
+$('#card').addEventListener('click',e=>{
+  if(e.target.id==='back'){if(history.length>1&&location.hash)history.back();else show(null);return}
+  const a=e.target.closest('[data-go]');if(a){e.preventDefault();document.getElementById(a.dataset.go)?.scrollIntoView({behavior:'smooth'})}
+});
+addEventListener('hashchange',()=>show(location.hash.slice(1)));
+addEventListener('popstate',()=>show(location.hash.slice(1)));
+chips();
+fetch('data.json').then(r=>r.json()).then(rows=>{
+  META=rows[0].meta;DATA=rows.slice(1);
+  $('#ver').textContent=`${META.ah_patch} 版 · ${DATA.length} 个英雄`;
+  grid();
+  const h=location.hash.slice(1);if(h)show(h);else if(window.innerWidth>=900&&DATA[0])show(DATA[0].id);
+}).catch(()=>{$('#ver').textContent='数据读取失败，请重新打开';});
+}
+</script>
+</body>
+</html>

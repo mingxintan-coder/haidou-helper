@@ -1,0 +1,79 @@
+import json, re, base64, io, sys
+from PIL import Image
+sys.path.insert(0,'/home/claude/haidou-helper')
+import os; os.environ["HOME"]="/home/claude/work/home"
+import haidou_helper as H
+AH='/home/claude/aramhex-data/patches/16.23/normal/'
+champ=json.load(open('champ_zh_MY.json')); VER=champ['version']; C=champ['data']
+items=json.load(open('item_zh_MY.json'))['data']; summ=json.load(open('summ_zh_MY.json'))['data']
+spell_name={v['key']:v['name'] for v in summ.values()}
+heroes=json.load(open(AH+'heroes.json')); ha=json.load(open(AH+'hero_augments.json')); augs=json.load(open(AH+'augments.json'))
+cores=json.load(open(AH+'core_builds.json')); hsp=json.load(open(AH+'hero_spells.json')); hir=json.load(open(AH+'hero_item_recommendations.json'))
+latest=json.load(open('/home/claude/aramhex-data/latest.json'))
+RAR={"prismatic":2,"gold":1,"silver":0}
+def clean(s):
+    s=re.sub(r'<br\s*/?>',' ',s or ''); s=re.sub(r'<[^>]+>','',s); s=re.sub(r'\{\{[^}]*\}\}','?',s)
+    return re.sub(r'\s+',' ',s).strip()
+def item_nm(i):
+    i=str(i); it=items.get(i) or (items.get(str(int(i)%10000)) if i.isdigit() and int(i)>=100000 else None)
+    return it['name'] if it else None
+def is_boot(i):
+    it=items.get(str(i)); return bool(it and 'Boots' in it.get('tags',[]) and it.get('gold',{}).get('total',0)>=900)
+def shrink(w,n,base,k=2000): return base+(w-base)*n/(n+k)
+icon={}
+for cid in C:
+    im=Image.open(f'icons/{cid}.png').convert('RGB').resize((64,64),Image.LANCZOS)
+    b=io.BytesIO(); im.save(b,'WEBP',quality=70); icon[cid]='data:image/webp;base64,'+base64.b64encode(b.getvalue()).decode()
+TAG={"Fighter":"战士","Tank":"坦克","Mage":"法师","Assassin":"刺客","Marksman":"射手","Support":"辅助"}
+out=[]
+for cid,c in C.items():
+    key=c['key']; h=heroes.get(key) or {}
+    base=h.get('win_rate',0.5); n=h.get('games',0)
+    kit=[{"k":"被动","n":c['passive']['name'],"d":clean(c['passive']['description'])}]
+    for k,sp in zip("QWER",c['spells']):
+        kit.append({"k":k,"n":sp['name'],"d":clean(sp['description']),"cd":sp.get('cooldownBurn',''),"cost":clean(sp.get('costBurn','')) if sp.get('costType','').find('法力')>=0 or 'Mana' in sp.get('costType','') else ''})
+    combos=[];style=''
+    if cid in H.COMBOS:
+        cb,style=H.COMBOS[cid]
+        nm={k:s['n'] for k,s in zip("QWER",kit[1:])}
+        for keys,note in cb[:3]:
+            seq=[x.strip() for x in keys.split('>')]
+            combos.append({"keys":seq,"names":[nm.get(x[:1],'') if x[:1] in nm and len(x)<=2 else '' for x in seq],"note":note})
+    # spells
+    sp=[(k,v['games'],v['win_rate']) for k,v in (hsp.get(key) or {}).items()]
+    spells=[]
+    if sp:
+        pop=max(sp,key=lambda x:x[1]); cand=[x for x in sp if x[1]>=2000]
+        best=max(cand,key=lambda x:shrink(x[2],x[1],base)) if cand else pop
+        pick=best if shrink(best[2],best[1],base)-shrink(pop[2],pop[1],base)>=0.005 else pop
+        spells=[spell_name.get(x,x) for x in pick[0].split('+')]
+    # cores
+    cs=[]
+    for r in sorted(cores.get(key) or [],key=lambda r:-shrink(r['win'],r['games'],base)):
+        nms=[item_nm(i) for i in r['items']]
+        if None in nms: continue
+        cs.append({"items":nms,"wr":round(r['win'],4),"g":r['games']})
+    pop=sorted([(v['games'],i,v) for i,v in (hir.get(key) or {}).items() if item_nm(i)],reverse=True)[:8]
+    tot=max([g for g,_,_ in pop] or [1])
+    bt=[{"n":item_nm(i),"wr":round(v['win_rate'],4),"g":v['games']} for g,i,v in pop]
+    # augments
+    rows=[]
+    for aid,v in (ha.get(key) or {}).items():
+        a=augs.get(aid)
+        if not a or v['games']<1000: continue
+        d=shrink(v['win_rate'],v['games'],base)-base
+        rows.append((d,a['name'],RAR.get(a.get('rarity'),0),v['games']))
+    rows.sort(reverse=True)
+    ag={r:[[nm,round(d,4),g] for d,nm,rr,g in rows if rr==r and d>0][:6] for r in (2,1,0)}
+    avoid=[[nm,round(d,4),g] for d,nm,rr,g in rows[::-1][:4] if d<-0.01]
+    out.append({"id":cid,"name":c['name'],"title":c['title'],"tags":[TAG.get(t,t) for t in c['tags']],"wr":round(base,4),"g":n,
+                "icon":icon[cid],"kit":kit,"combos":combos,"style":style,"spells":spells,"cores":cs[:3],"boots":bt,"augs":ag,"avoid":avoid})
+out.sort(key=lambda x:-x['wr'])
+for i,x in enumerate(out): x['rank']=i+1
+meta={"ver":VER,"ah_patch":latest['patch'],"ah_games":latest['matches'],"ah_window":latest['window']['start'][:10]+" – "+latest['window']['end_exclusive'][:10]}
+with open('data.json','w',encoding='utf-8') as f:
+    f.write('[\n'+json.dumps({"meta":meta},ensure_ascii=False)+',\n'+',\n'.join(json.dumps(x,ensure_ascii=False,separators=(',',':')) for x in out)+'\n]\n')
+print(len(out), os.path.getsize('data.json'), meta)
+print(json.dumps({k:v for k,v in out[0].items() if k!='icon'},ensure_ascii=False)[:1500])
+miss=[x['id'] for x in out if not x['combos']]; print("no combos",len(miss),miss[:10])
+print("no spells",[x['id'] for x in out if not x['spells']][:5],"no cores",[x['id'] for x in out if not x['cores']][:8])
