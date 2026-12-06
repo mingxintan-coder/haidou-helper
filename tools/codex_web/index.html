@@ -23,6 +23,13 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans SC"
 button,input{font:inherit;color:inherit}
 :focus-visible{outline:2px solid var(--hex);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.lvh{margin:16px 0 6px;font-size:15px;color:var(--gold)}.lvh span{font-size:12px;font-weight:400;color:var(--sub)}
+.lv{border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-bottom:8px}
+.lvs{padding:6px 10px;background:var(--raise);font-weight:700;font-size:13px}
+.lvr{display:grid;grid-template-columns:minmax(84px,34%) minmax(0,1fr);gap:10px;padding:6px 10px;font-size:13px;border-top:1px solid var(--line)}
+.lvr:first-child{border-top:0}.lvs+.lvr{border-top:1px solid var(--line)}
+.lvr span{color:var(--sub)}.lvr b{font-weight:500;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.lvr em{font-style:normal;color:var(--hex)}
+.lvn{font-size:12px;color:var(--sub);margin:6px 0 0}
 </style>
 </head>
 <body>
@@ -193,7 +200,7 @@ function show(id,push){
   <section class="sec" id="s-kit"><h3>技能</h3><p class="note">点技能、装备或增幅看详细介绍</p>${kit(c)}</section>
   <section class="sec" id="s-build"><h3>推荐出装</h3><p class="note">前三件的组合，按胜率（往英雄平均收缩后）排；点装备看为什么出它</p>${builds(c)}</section>
   <section class="sec" id="s-aug"><h3>推荐增幅</h3><p class="note">拿了比这个英雄平均胜率高多少（1000 局以上、按局数收缩）；点增幅看为什么推荐</p>${augs(c)}</section>
-  <p class="foot">数据：英雄 / 增幅 / 出装来自 AramHex 国服 ${esc(META.ah_patch)}（${esc(META.ah_window)}，${games(META.ah_games||0)}，CC BY-NC 4.0）；技能、装备和英雄图标来自 Riot Data Dragon ${esc(META.ver)}（马来西亚中文）；增幅图标取自 DeepARAM（MIT）。连招为海斗助手整理。非 Riot 官方。</p>`;
+  <p class="foot">数据：英雄 / 增幅 / 出装来自 AramHex 国服 ${esc(META.ah_patch)}（${esc(META.ah_window)}，${games(META.ah_games||0)}，CC BY-NC 4.0）；技能具体数值来自 LoL Wiki（CC BY-SA 3.0，经 LolCooldown.gg 整理）；技能、装备和英雄图标来自 Riot Data Dragon ${esc(META.ver)}（马来西亚中文）；增幅图标取自 DeepARAM（MIT）。连招为海斗助手整理。非 Riot 官方。</p>`;
   card.classList.add('on');card.scrollTop=0;
   if(window.innerWidth>=900)window.scrollTo({top:0});
   if(push&&location.hash!=='#'+c.id)history.pushState(null,'','#'+c.id);
@@ -207,12 +214,17 @@ $('#card').addEventListener('click',e=>{
   const a=e.target.closest('[data-go]');if(a){e.preventDefault();document.getElementById(a.dataset.go)?.scrollIntoView({behavior:'smooth'})}
 });
 const RN={2:'棱彩',1:'黄金',0:'白银'};
+function rat(v){return esc(v).replace(/(\([^()]*\))/g,'<em>$1</em>')}
+function nums(a){if(!a.x||!a.x.length)return '';
+  return `<h5 class="lvh">具体数值 <span>斜杠分开的是技能每一级的数值</span></h5>`+a.x.map(s=>`<div class="lv">${a.x.length>1?`<div class="lvs">${esc(s.n)}</div>`:''}${s.r.map(([k,v])=>`<div class="lvr"><span>${esc(k)}</span><b>${rat(v)}</b></div>`).join('')}</div>`).join('')+`<p class="lvn">数值来自英文 LoL Wiki（${esc(META.wiki||'')} 抓取，CC BY-SA 3.0），可能比当前版本旧一两个补丁；括号里是加成系数。</p>`}
 function tip(spec,el){
   const [t,...rest]=spec.split(':');const key=rest.join(':');let h='';
   if(t==='s'&&cur){const a=cur.kit.find(x=>x.k===key);if(!a)return;
     const f=[a.k==='被动'?'被动':a.k+' 技能'];if(a.cd)f.push('冷却 '+a.cd+' 秒');if(a.cost)f.push('消耗 '+a.cost);if(a.rg)f.push('距离 '+a.rg);
+    const md=Object.entries(cur.mod||{});
     h=`<div class="sh-h">${ic('spells',a.i,64,'<span class="k" style="width:64px;height:64px">'+esc(a.k)+'</span>')}<div><h4>${esc(a.n)}</h4><div class="t">${esc(cur.name)} · ${esc(cur.title)}</div></div><button class="close" data-x aria-label="关闭">×</button></div>
-    <div class="facts">${f.map(x=>`<span class="fact">${esc(x)}</span>`).join('')}</div><div class="body">${esc(a.d)}</div>`}
+    <div class="facts">${f.map(x=>`<span class="fact">${esc(x)}</span>`).join('')}</div><div class="body">${esc(a.d)}</div>${nums(a)}
+    ${md.length?`<p class="lvn">大乱斗平衡调整（英雄整体）：${md.map(([k,v])=>esc(k+' '+v)).join('，')}</p>`:''}`}
   if(t==='i'){const d=DET.items[key]||{};
     const idx=(()=>{for(const c of DATA){for(const b of c.cores){const j=b.items.indexOf(key);if(j>=0)return b.ic[j]}for(const b of c.boots)if(b.n===key)return b.i}return -1})();
     h=`<div class="sh-h">${ic('items',idx,64)}<div><h4>${esc(key)}</h4><div class="t">${d.g?esc(d.g+' 金币'):''}${d.pt?' · '+esc(d.pt):''}</div></div><button class="close" data-x aria-label="关闭">×</button></div>

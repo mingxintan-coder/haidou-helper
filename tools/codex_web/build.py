@@ -3,6 +3,7 @@ from PIL import Image
 sys.path.insert(0,'/home/claude/haidou-helper')
 import os; os.environ["HOME"]="/home/claude/work/home"
 import haidou_helper as H
+sys.path.insert(0,'/home/claude/codex'); import wiki; WK=wiki.load()
 AH='/home/claude/aramhex-data/patches/16.23/normal/'
 champ=json.load(open('champ_zh_MY.json')); VER=champ['version']; C=champ['data']
 items=json.load(open('item_zh_MY.json'))['data']; summ=json.load(open('summ_zh_MY.json'))['data']
@@ -32,6 +33,10 @@ for cid,c in C.items():
     kit=[{"k":"被动","n":c['passive']['name'],"d":clean(c['passive']['description'])}]
     for k,sp in zip("QWER",c['spells']):
         kit.append({"k":k,"n":sp['name'],"d":clean(sp['description']),"cd":sp.get('cooldownBurn',''),"cost":clean(sp.get('costBurn','')) if sp.get('costType','').find('法力')>=0 or 'Mana' in sp.get('costType','') else ''})
+    wd=wiki.build(cid,WK) or {'ab':{},'mod':{}}
+    for a in kit:
+        x=wd['ab'].get(a['k'])
+        if x: a['x']=x
     combos=[];style=''
     if cid in H.COMBOS:
         cb,style=H.COMBOS[cid]
@@ -67,10 +72,10 @@ for cid,c in C.items():
     ag={r:[[nm,round(d,4),g] for d,nm,rr,g in rows if rr==r and d>0][:6] for r in (2,1,0)}
     avoid=[[nm,round(d,4),g] for d,nm,rr,g in rows[::-1][:4] if d<-0.01]
     out.append({"id":cid,"name":c['name'],"title":c['title'],"tags":[TAG.get(t,t) for t in c['tags']],"wr":round(base,4),"g":n,
-                "icon":icon[cid],"kit":kit,"combos":combos,"style":style,"spells":spells,"cores":cs[:3],"boots":bt,"augs":ag,"avoid":avoid})
+                "icon":icon[cid],"kit":kit,"combos":combos,"style":style,"spells":spells,"cores":cs[:3],"boots":bt,"augs":ag,"avoid":avoid,"mod":wd['mod']})
 out.sort(key=lambda x:-x['wr'])
 for i,x in enumerate(out): x['rank']=i+1
-meta={"ver":VER,"ah_patch":latest['patch'],"ah_games":latest['matches'],"ah_window":latest['window']['start'][:10]+" – "+latest['window']['end_exclusive'][:10]}
+meta={"wiki":WK[0]['generatedAt'][:10],"ver":VER,"ah_patch":latest['patch'],"ah_games":latest['matches'],"ah_window":latest['window']['start'][:10]+" – "+latest['window']['end_exclusive'][:10]}
 with open('data.json','w',encoding='utf-8') as f:
     f.write('[\n'+json.dumps({"meta":meta},ensure_ascii=False)+',\n'+',\n'.join(json.dumps(x,ensure_ascii=False,separators=(',',':')) for x in out)+'\n]\n')
 print(len(out), os.path.getsize('data.json'), meta)
