@@ -116,3 +116,45 @@ with open('data.json','w',encoding='utf-8') as f:
     f.write('[\n'+json.dumps({"meta":meta},ensure_ascii=False)+',\n'+',\n'.join(json.dumps(x,ensure_ascii=False,separators=(',',':')) for x in out)+'\n]\n')
 print("sheets",meta['sheets'],[ (p,os.path.getsize(p)) for p in ('spells.webp','items.webp','augs.webp','data.json')])
 print("missing icons: spells",sum(1 for x in out for a in x['kit'] if a['i']<0),"items",sum(1 for x in out for b in x['cores'] for i in b['ic'] if i<0),"augs",sum(1 for x in out for r in x['augs'] for a in x['augs'][r] if a[3]<0))
+
+# ---------- 详细介绍：装备、增幅（技能的已经在 kit 里） ----------
+import sqlite3
+db=sqlite3.connect('/tmp/lol-aram-mayhem/data/16.22.1/lol.db')
+wiki=json.load(open('/tmp/DeepARAM/data/wiki/mayhem_augments.json'))
+zdesc={z:(d,e) for z,e,d in db.execute('select name_zh,name_en,desc_zh from augments')}
+NEW={"坚不可破":("Fortified","获得 20 点护甲，然后你的额外护甲提高 25%。"),
+     "秘术卫士":("Mystic Guard","获得 20 点魔法抗性，然后你的额外魔法抗性提高 25%。"),
+     "史莱姆时间":("Slime Time","每隔几秒自动在身边释放一团史莱姆，对附近敌人造成魔法伤害（按目标最大生命值的百分比）。命中英雄时会在附近留下一团黏液，你走过去可以回血，敌人走过去会把它破坏。"),
+     "超坚定风采":("Steadfaster Presence","获得 20% 韧性，额外护甲和额外魔法抗性提高 16%。生命值低于 40% 时，这些加成翻倍（40% 韧性、32%）。")}
+def zclean(s):
+    s=re.sub(r'\{\{[^}]*\}\}','',s or ''); s=re.sub(r'%i:[^%]*%','',s); s=re.sub(r'@[^@]+@%?','若干',s); s=s.replace('（数值）','若干').replace('；；','\n').replace('；','\n')
+    return re.sub(r'[ \t]+',' ',s).strip()
+used_aug={a[0] for x in out for r in x['augs'] for a in x['augs'][r]}|{a[0] for x in out for a in x['avoid']}
+AUG={}
+for n in used_aug:
+    if n in NEW: en,zh=NEW[n]
+    else:
+        zh,en=zdesc.get(n,('',''));zh=zclean(zh)
+    a=augs.get(aug_id.get(n),{})
+    AUG[n]={"r":RAR.get(a.get('rarity'),0),"d":zh,"en":wiki.get(en,''),"enn":en}
+def iclean(s):
+    s=re.sub(r'<br\s*/?>','\n',s or ''); s=re.sub(r'</(stats|passive|active|mainText)>','\n',s)
+    s=re.sub(r'<[^>]+>','',s); s=re.sub(r'\n\s*\n+','\n',s)
+    return '\n'.join(l.strip() for l in s.split('\n') if l.strip())
+ITEM={}
+for n in {m for x in out for b in x['cores'] for m in b['items']}|{b['n'] for x in out for b in x['boots']}:
+    i=byname.get(n)
+    if not i: continue
+    v=items[i]; ITEM[n]={"g":v.get('gold',{}).get('total',0),"pt":v.get('plaintext',''),"d":iclean(v.get('description',''))}
+for x in out:
+    for k,a in zip("PQWER",x['kit']):
+        if k!="P":
+            sp=C[x['id']]['spells']["QWER".index(k)]
+            rg=sp.get('rangeBurn','')
+            a['rg']='' if rg in ('','0','self','25000') else rg
+meta['n_aug_desc']=sum(1 for v in AUG.values() if v['d']); meta['n_aug']=len(AUG)
+rows=[{"meta":meta},{"items":ITEM,"augs":AUG}]+out
+with open('data.json','w',encoding='utf-8') as f:
+    f.write('[\n'+',\n'.join(json.dumps(x,ensure_ascii=False,separators=(',',':')) for x in rows)+'\n]\n')
+print("details: items",len(ITEM),"augs",len(AUG),"aug zh",meta['n_aug_desc'],"aug en",sum(1 for v in AUG.values() if v['en']), os.path.getsize('data.json'))
+print([ (k,v) for k,v in list(AUG.items())[:2]]); print(list(ITEM.items())[0])
