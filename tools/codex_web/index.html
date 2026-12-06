@@ -97,6 +97,12 @@ button,input{font:inherit;color:inherit}
 .build{display:flex;flex-wrap:wrap;gap:4px;align-items:center;font-weight:500}
 .pill{padding:3px 10px;border-radius:14px;background:var(--raise);font-size:14px}
 .foot{font-size:12px;color:var(--sub);margin-top:26px;line-height:1.7}
+.ic{display:inline-block;flex:none;border-radius:6px;background-repeat:no-repeat;background-color:var(--raise);vertical-align:middle;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--gold) 55%,transparent)}
+.ki{position:relative;width:46px;height:46px}
+.ki .ic{border-radius:9px}
+.ki b{position:absolute;right:-4px;bottom:-4px;min-width:20px;height:20px;padding:0 4px;border-radius:6px;background:var(--gold);color:light-dark(#fff,#1a1206);font-size:12px;line-height:20px;text-align:center}
+.pill{display:inline-flex;align-items:center;gap:6px}
+.an{display:inline-flex;align-items:center;gap:8px}
 </style>
 <article class="card" id="card" aria-live="polite"></article>
 </div>
@@ -107,6 +113,7 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const pct=(x,d=1)=>(x*100).toFixed(d)+'%';
 const sgn=x=>(x>=0?'+':'')+(x*100).toFixed(1)+'%';
 const games=n=>n>=10000?(n/10000).toFixed(n>=1e6?0:1)+' 万局':n+' 局';
+const SH={},ic=(sh,i,px,fb)=>{const m=SH[sh];if(!m||i==null||i<0)return fb||'';const [c,r]=m;return `<span class="ic" style="width:${px}px;height:${px}px;background-image:url(${sh}.webp);background-size:${c*px}px ${r*px}px;background-position:-${(i%c)*px}px -${Math.floor(i/c)*px}px"></span>`};
 const ROLES=['全部','战士','法师','刺客','坦克','射手','辅助'];
 let DATA=[],META={},role='全部',cur=null;
 try{role=localStorage.getItem('codex-role')||'全部'}catch(e){}
@@ -123,26 +130,27 @@ function grid(){
 }
 function combos(c){
   if(!c.combos.length&&!c.style)return '<div class="box">这个英雄还没有整理连招，先看下面的技能说明。</div>';
-  return c.combos.map(x=>`<div class="box"><div class="keys">${x.keys.map((k,i)=>(i?'<span class="arr">→</span>':'')+`<span class="k">${esc(k==='A'?'平A':k)}</span>`).join('')}</div>
+  const kidx={};c.kit.forEach(a=>kidx[a.k]=a.i);
+  return c.combos.map(x=>`<div class="box"><div class="keys">${x.keys.map((k,i)=>(i?'<span class="arr">→</span>':'')+(kidx[k]>=0?`<span class="ki" style="width:34px;height:34px">${ic('spells',kidx[k],34)}<b>${esc(k)}</b></span>`:`<span class="k">${esc(k==='A'?'平A':k)}</span>`)).join('')}</div>
     <div class="kn">${esc(x.names.filter(Boolean).join(' → '))}</div><div>${esc(x.note)}</div></div>`).join('')
     +(c.style?`<div class="box"><b>玩法：</b>${esc(c.style)}</div>`:'');
 }
 function kit(c){
-  return c.kit.map(a=>`<div class="box ab"><span class="k">${esc(a.k)}</span><div>
+  return c.kit.map(a=>`<div class="box ab">${a.i>=0?`<span class="ki">${ic('spells',a.i,46)}<b>${esc(a.k==='被动'?'P':a.k)}</b></span>`:`<span class="k">${esc(a.k)}</span>`}<div>
     <h4>${esc(a.n)} ${a.cd?`<small>冷却 ${esc(a.cd)} 秒</small>`:''}</h4><p>${esc(a.d)}</p></div></div>`).join('');
 }
 function builds(c){
-  const core=c.cores.map((b,i)=>`<div class="row"><div class="build">${b.items.map((n,j)=>(j?'<span class="arr">→</span>':'')+`<span class="pill">${esc(n)}</span>`).join('')}</div>
+  const core=c.cores.map((b,i)=>`<div class="row"><div class="build">${b.items.map((n,j)=>(j?'<span class="arr">→</span>':'')+`<span class="pill">${ic('items',(b.ic||[])[j],24)}${esc(n)}</span>`).join('')}</div>
     <span class="n">${pct(b.wr)} · ${games(b.g)}</span></div>`).join('');
-  const pop=c.boots.map(b=>`<div class="row"><span>${esc(b.n)}</span><span class="n">${pct(b.wr)} · ${games(b.g)}</span></div>`).join('');
+  const pop=c.boots.map(b=>`<div class="row"><span class="an">${ic('items',b.i,28)}${esc(b.n)}</span><span class="n">${pct(b.wr)} · ${games(b.g)}</span></div>`).join('');
   return `<div class="box">${core||'没有数据'}</div><p class="note" style="margin:12px 0 6px">最常出的装备（局末持有；赢的局通常装备多，胜率只看谁高谁低）</p><div class="box">${pop||'没有数据'}</div>`;
 }
 function augs(c){
   const name={2:'棱彩',1:'黄金',0:'白银'};
   let h='';
   for(const r of [2,1,0]){const rows=c.augs[r]||[];if(!rows.length)continue;
-    h+=`<span class="rar r${r}">${name[r]}</span><div class="box">`+rows.map(a=>`<div class="row"><span>${esc(a[0])}</span><span><span class="n">${games(a[2])}</span> <span class="d up">${sgn(a[1])}</span></span></div>`).join('')+'</div>';}
-  if(c.avoid.length)h+=`<span class="rar r0">别拿</span><div class="box">`+c.avoid.map(a=>`<div class="row"><span>${esc(a[0])}</span><span><span class="n">${games(a[2])}</span> <span class="d dn">${sgn(a[1])}</span></span></div>`).join('')+'</div>';
+    h+=`<span class="rar r${r}">${name[r]}</span><div class="box">`+rows.map(a=>`<div class="row"><span class="an">${ic('augs',a[3],30)}${esc(a[0])}</span><span><span class="n">${games(a[2])}</span> <span class="d up">${sgn(a[1])}</span></span></div>`).join('')+'</div>';}
+  if(c.avoid.length)h+=`<span class="rar r0">别拿</span><div class="box">`+c.avoid.map(a=>`<div class="row"><span class="an">${ic('augs',a[3],30)}${esc(a[0])}</span><span><span class="n">${games(a[2])}</span> <span class="d dn">${sgn(a[1])}</span></span></div>`).join('')+'</div>';
   return h||'<div class="box">没有数据</div>';
 }
 function show(id,push){
@@ -161,7 +169,7 @@ function show(id,push){
   <section class="sec" id="s-kit"><h3>技能</h3>${kit(c)}</section>
   <section class="sec" id="s-build"><h3>推荐出装</h3><p class="note">前三件的组合，按胜率（往英雄平均收缩后）排</p>${builds(c)}</section>
   <section class="sec" id="s-aug"><h3>推荐增幅</h3><p class="note">拿了比这个英雄平均胜率高多少（1000 局以上、按局数收缩）</p>${augs(c)}</section>
-  <p class="foot">数据：英雄 / 增幅 / 出装来自 AramHex 国服 ${esc(META.ah_patch)}（${esc(META.ah_window)}，${games(META.ah_games||0)}，CC BY-NC 4.0）；技能来自 Riot Data Dragon ${esc(META.ver)}（马来西亚中文）。连招为海斗助手整理。非 Riot 官方。</p>`;
+  <p class="foot">数据：英雄 / 增幅 / 出装来自 AramHex 国服 ${esc(META.ah_patch)}（${esc(META.ah_window)}，${games(META.ah_games||0)}，CC BY-NC 4.0）；技能、装备和英雄图标来自 Riot Data Dragon ${esc(META.ver)}（马来西亚中文）；增幅图标取自 DeepARAM（MIT）。连招为海斗助手整理。非 Riot 官方。</p>`;
   card.classList.add('on');card.scrollTop=0;
   if(window.innerWidth>=900)window.scrollTo({top:0});
   if(push&&location.hash!=='#'+c.id)history.pushState(null,'','#'+c.id);
@@ -178,7 +186,7 @@ addEventListener('hashchange',()=>show(location.hash.slice(1)));
 addEventListener('popstate',()=>show(location.hash.slice(1)));
 chips();
 fetch('data.json').then(r=>r.json()).then(rows=>{
-  META=rows[0].meta;DATA=rows.slice(1);
+  META=rows[0].meta;DATA=rows.slice(1);Object.assign(SH,META.sheets||{});
   $('#ver').textContent=`${META.ah_patch} 版 · ${DATA.length} 个英雄`;
   grid();
   const h=location.hash.slice(1);if(h)show(h);else if(window.innerWidth>=900&&DATA[0])show(DATA[0].id);

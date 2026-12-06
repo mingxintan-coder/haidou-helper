@@ -77,3 +77,42 @@ print(len(out), os.path.getsize('data.json'), meta)
 print(json.dumps({k:v for k,v in out[0].items() if k!='icon'},ensure_ascii=False)[:1500])
 miss=[x['id'] for x in out if not x['combos']]; print("no combos",len(miss),miss[:10])
 print("no spells",[x['id'] for x in out if not x['spells']][:5],"no cores",[x['id'] for x in out if not x['cores']][:8])
+
+# ---------- 图标：做成三张拼图（技能 / 装备 / 增幅），页面用 CSS 位置取图 ----------
+import math
+def sheet(paths, cell, out, cols=None):
+    paths=[p for p in paths if os.path.exists(p)]
+    cols=cols or math.ceil(math.sqrt(len(paths)))
+    rows=math.ceil(len(paths)/cols)
+    img=Image.new('RGB',(cols*cell,rows*cell),(16,24,34))
+    pos={}
+    for i,p in enumerate(paths):
+        im=Image.open(p).convert('RGBA').resize((cell,cell),Image.LANCZOS)
+        bg=Image.new('RGBA',im.size,(17,26,38,255)); im=Image.alpha_composite(bg,im).convert('RGB')
+        x,y=(i%cols)*cell,(i//cols)*cell; img.paste(im,(x,y)); pos[p]=i
+    img.save(out,'WEBP',quality=62,method=6)
+    return pos,cols,rows
+sp_paths=[f"spell_icons/{x['id']}_{k}.png" for x in out for k in "PQWER"]
+sp_pos,sp_cols,sp_rows=sheet(sp_paths,64,'spells.webp')
+byname={}
+for i,v in items.items(): byname.setdefault(v['name'],i)
+it_paths=sorted({f"item_icons/{byname[n]}.png" for x in out for n in [m for b in x['cores'] for m in b['items']]+[b['n'] for b in x['boots']] if n in byname})
+it_pos,it_cols,it_rows=sheet(it_paths,64,'items.webp')
+au_paths=[f"aug_icons/{a}.webp" for a in augs]
+au_pos,au_cols,au_rows=sheet(au_paths,64,'augs.webp')
+aug_id={v['name']:k for k,v in augs.items()}
+for x in out:
+    for k,a in zip("PQWER",x['kit']):
+        a['i']=sp_pos.get(f"spell_icons/{x['id']}_{k}.png",-1)
+for x in out:
+    def ii(n): return it_pos.get(f"item_icons/{byname.get(n)}.png",-1)
+    for b in x['cores']: b['ic']=[ii(n) for n in b['items']]
+    for b in x['boots']: b['i']=ii(b['n'])
+    for r in x['augs']:
+        for a in x['augs'][r]: a.append(au_pos.get(f"aug_icons/{aug_id.get(a[0])}.webp",-1))
+    for a in x['avoid']: a.append(au_pos.get(f"aug_icons/{aug_id.get(a[0])}.webp",-1))
+meta['sheets']={"spells":[sp_cols,sp_rows],"items":[it_cols,it_rows],"augs":[au_cols,au_rows]}
+with open('data.json','w',encoding='utf-8') as f:
+    f.write('[\n'+json.dumps({"meta":meta},ensure_ascii=False)+',\n'+',\n'.join(json.dumps(x,ensure_ascii=False,separators=(',',':')) for x in out)+'\n]\n')
+print("sheets",meta['sheets'],[ (p,os.path.getsize(p)) for p in ('spells.webp','items.webp','augs.webp','data.json')])
+print("missing icons: spells",sum(1 for x in out for a in x['kit'] if a['i']<0),"items",sum(1 for x in out for b in x['cores'] for i in b['ic'] if i<0),"augs",sum(1 for x in out for r in x['augs'] for a in x['augs'][r] if a[3]<0))
