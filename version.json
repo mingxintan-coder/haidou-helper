@@ -1,16 +1,16 @@
 {
- "version": "5.20.0",
- "date": "2026-11-30",
+ "version": "5.21.0",
+ "date": "2026-12-05",
  "notes": [
-  "拿掉语音播报"
+  "修正 F8 识别变慢（画面字多时识别失败要重试）"
  ],
  "files": {
-  "haidou_helper.py": "0cb34be587d7e6c1ad2c12cc6e783888606d78a15b5bfc7b3568c3bf1d388926",
+  "haidou_helper.py": "949540fe575eadeb141092689ffa5d63468d83edb1e4a2055ca3cad7c6059897",
   "lang_en.py": "af2611e1957798e4420c264ecf25e7e34462b5cb6b9f9b15055deb3a08393352",
-  "README.md": "458966d61a4af0b1608047a17b16372052f7af0045a2ba619d13a98957a5dbd8",
+  "README.md": "3d886e47ff96909922ef5311645adceaaa8196a93ce6a1636f816d6ae6abf5cd",
   "seed_db.json.gz": "47d24fcced8098b608c3431592155f1431b2a440a0286fb8777271e88843a8fc",
   "icon.ico": "db7ccd6eeb41c59e75cf8fb19f94df48115b70df62946b31577232caa00ccdec",
   "icon.png": "8b9eb2706c94ba92c6eb09191df6bc4d42557ed870d2f82e8bd4a307af468438"
  },
- "build": 2026113001
+ "build": 2026120501
 }

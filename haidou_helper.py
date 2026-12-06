@@ -35,8 +35,8 @@ import urllib.request
 from collections import Counter
 
 
-APP_VERSION = "5.20.0"
-APP_BUILD = 2026113001         # 同一个版本号重新发布时用（version.json 的 build 比较大也会更新）
+APP_VERSION = "5.21.0"
+APP_BUILD = 2026120501         # 同一个版本号重新发布时用（version.json 的 build 比较大也会更新）
 REPO_URL = "https://github.com/mingxintan-coder/haidou-helper"
 # 新版本检查：只读取版本号并提醒，不会自动下载或替换程序（jsDelivr 是 GitHub 连不上时的备用镜像）
 VERSION_URLS = ["https://api.github.com/repos/mingxintan-coder/haidou-helper/contents/version.json?ref=main",
@@ -1844,7 +1844,18 @@ class Advisor:
         return m or make_aug(text, "", 0)  # 未知增幅：仅按名字关键词判断
 
     def match_name(self, text, cutoff=0.6):
-        """OCR 容错匹配：先在当前模式的增幅池找，找不到再到全部增幅找（要求更像）"""
+        """OCR 容错匹配：先在当前模式的增幅池找，找不到再到全部增幅找（要求更像）。
+           5.21：结果记下来（模糊比对一次要几十毫秒，识别时同一个字会比很多次）"""
+        memo = self.__dict__.setdefault("_match_memo", {})
+        k = (text, cutoff, id(self.aug_index), len(self.all_index))
+        if k in memo:
+            return memo[k]
+        if len(memo) > 4000:
+            memo.clear()
+        memo[k] = r = self._match_name(text, cutoff)
+        return r
+
+    def _match_name(self, text, cutoff=0.6):
         import difflib
 
         def norm(x):
@@ -5234,17 +5245,31 @@ class ScreenScanner:
         good = [(cx, cy, txt, h) for cx, cy, txt, sc, h in lines if sc >= 0.5 and txt]
         names = [(cx, cy, self._is_name(txt), h) for cx, cy, txt, h in good if self._is_name(txt)]
         rows = []
-        srt = sorted(names, key=lambda n: n[0])
-        for k in (4, 3):          # 5.17：「Maestro」这一场是四选一；先找四张，找不到再找三张
-            for combo in itertools.combinations(srt, k) if len(srt) <= 14 else ():
-                ys = [n[1] for n in combo]
-                hmax = max(8.0, max(n[3] for n in combo))
-                if max(ys) - min(ys) > 1.2 * hmax:
-                    continue
-                gaps = [combo[i + 1][0] - combo[i][0] for i in range(k - 1)]
-                if min(gaps) < width * 0.08 or max(gaps) > 1.6 * min(gaps):
-                    continue          # 卡片应该大致等距
-                rows.append((-k, sum(ys) / k, max(ys) - min(ys), combo))
+        # 5.21：先按高度分行，只在同一行里配三张 / 四张（5.17 改成「名字超过 14 个就不找」，
+        # 画面上字多时直接找不到、F8 要按好几次 → 慢；现在字再多也只在每一行里配，很快）
+        by_y = sorted(names, key=lambda n: n[1])
+        groups, cur = [], []
+        for n in by_y:
+            if cur and n[1] - cur[0][1] > 1.2 * max(8.0, max(m[3] for m in cur + [n])):
+                groups.append(cur)
+                cur = []
+            cur.append(n)
+        if cur:
+            groups.append(cur)
+        for g in groups:
+            if len(g) < 3:
+                continue
+            srt = sorted(g, key=lambda n: n[0])[:12]
+            for k in (4, 3):          # 5.17：「Maestro」这一场是四选一；先找四张，找不到再找三张
+                for combo in itertools.combinations(srt, k):
+                    ys = [n[1] for n in combo]
+                    hmax = max(8.0, max(n[3] for n in combo))
+                    if max(ys) - min(ys) > 1.2 * hmax:
+                        continue
+                    gaps = [combo[i + 1][0] - combo[i][0] for i in range(k - 1)]
+                    if min(gaps) < width * 0.08 or max(gaps) > 1.6 * min(gaps):
+                        continue          # 卡片应该大致等距
+                    rows.append((-k, sum(ys) / k, max(ys) - min(ys), combo))
         # 张数多的先试，再从上往下试：卡片名称在描述上面，第一排能通过验证的就是
         for _, _, _, combo in sorted(rows, key=lambda r: (r[0], round(r[1] / 10), r[2])):
             offers = self._validate(combo, good)
