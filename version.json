@@ -1,16 +1,17 @@
 {
- "version": "5.21.0",
+ "version": "5.22.0",
  "date": "2026-12-05",
  "notes": [
-  "修正 F8 识别变慢（画面字多时识别失败要重试）"
+  "新：英雄图鉴（技能、加点、连招、出装、增幅），codex.bat 或 ⋯ → 英雄图鉴"
  ],
  "files": {
-  "haidou_helper.py": "949540fe575eadeb141092689ffa5d63468d83edb1e4a2055ca3cad7c6059897",
-  "lang_en.py": "af2611e1957798e4420c264ecf25e7e34462b5cb6b9f9b15055deb3a08393352",
-  "README.md": "3d886e47ff96909922ef5311645adceaaa8196a93ce6a1636f816d6ae6abf5cd",
+  "haidou_helper.py": "209d46595bef2d4904e88c2ed180b0ada5f1f0069df1a8e15958e9dd798a4562",
+  "lang_en.py": "e65d93b0e88c5a20579b747fef54acb560fe10b27940fd04636a323907481a63",
+  "README.md": "7a245eff67fa6f71fac70ed6f644b00510e60893693fceb99f9b128c4dae7b1c",
   "seed_db.json.gz": "47d24fcced8098b608c3431592155f1431b2a440a0286fb8777271e88843a8fc",
   "icon.ico": "db7ccd6eeb41c59e75cf8fb19f94df48115b70df62946b31577232caa00ccdec",
-  "icon.png": "8b9eb2706c94ba92c6eb09191df6bc4d42557ed870d2f82e8bd4a307af468438"
+  "icon.png": "8b9eb2706c94ba92c6eb09191df6bc4d42557ed870d2f82e8bd4a307af468438",
+  "codex.bat": "b18f4f343bb38ed0fa0d551e3074b06561cae99a9bd9b7b905aeaf1f35734cbc"
  },
- "build": 2026120501
+ "build": 2026120502
 }

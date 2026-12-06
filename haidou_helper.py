@@ -35,8 +35,8 @@ import urllib.request
 from collections import Counter
 
 
-APP_VERSION = "5.21.0"
-APP_BUILD = 2026120501         # 同一个版本号重新发布时用（version.json 的 build 比较大也会更新）
+APP_VERSION = "5.22.0"
+APP_BUILD = 2026120502         # 同一个版本号重新发布时用（version.json 的 build 比较大也会更新）
 REPO_URL = "https://github.com/mingxintan-coder/haidou-helper"
 # 新版本检查：只读取版本号并提醒，不会自动下载或替换程序（jsDelivr 是 GitHub 连不上时的备用镜像）
 VERSION_URLS = ["https://api.github.com/repos/mingxintan-coder/haidou-helper/contents/version.json?ref=main",
@@ -8767,7 +8767,7 @@ def check_app_version():
 API_BASE = "https://api.github.com/repos/mingxintan-coder/haidou-helper/contents/"
 RAW_BASE = "https://raw.githubusercontent.com/mingxintan-coder/haidou-helper/main/"
 MIRROR_BASE = "https://cdn.jsdelivr.net/gh/mingxintan-coder/haidou-helper@main/"
-UPDATABLE = ("haidou_helper.py", "lang_en.py", "README.md", "seed_db.json.gz", "icon.ico", "icon.png")    # 一键更新只会替换这几个文件
+UPDATABLE = ("haidou_helper.py", "lang_en.py", "README.md", "seed_db.json.gz", "icon.ico", "icon.png", "codex.bat")    # 一键更新只会替换这几个文件
 PROG_DIR = os.path.dirname(os.path.abspath(__file__))
 ICON_ICO = os.path.join(PROG_DIR, "icon.ico")
 ICON_PNG = os.path.join(PROG_DIR, "icon.png")
@@ -12661,6 +12661,285 @@ def save_ui_cfg(cfg):
         pass
 
 
+# --------------------------------------------------------------------------------------
+# 5.22：英雄图鉴 —— 所有英雄的技能、加点、连招、召唤师技能、推荐出装、推荐增幅（不用开游戏也能看）
+# --------------------------------------------------------------------------------------
+CODEX_RARITY = {2: "棱彩", 1: "黄金", 0: "白银"}
+
+
+def codex_champs(adv):
+    """图鉴左边的英雄清单：[(cid, 名字, 称号, 胜率, 局数)]，按胜率高到低"""
+    gd = adv.gd
+    out = []
+    for c in gd.champs.values():
+        cid = c.get("id")
+        if not cid:
+            continue
+        try:
+            wr, n = adv.champ_base_wr(cid)
+        except Exception:  # noqa
+            wr, n = 0.5, 0
+        out.append((cid, c.get("name") or cid, c.get("title") or "", wr, n))
+    out.sort(key=lambda x: (-x[3], x[1]))
+    return out
+
+
+def codex_entry(adv, cid):
+    """一个英雄的全部资料（每一块单独 try：某块没数据就留空，不影响其他块）"""
+    gd = adv.gd
+    c = gd.champ(cid) or {}
+    e = {"cid": cid, "name": c.get("name") or cid, "title": c.get("title") or "", "tags": c.get("tags") or []}
+    try:
+        e["wr"], e["n"] = adv.champ_base_wr(cid)
+    except Exception:  # noqa
+        e["wr"], e["n"] = None, 0
+    try:
+        kit = gd.champ_kit(cid)
+    except Exception:  # noqa
+        kit = None
+    e["kit"] = [(k, kit[k]["name"], kit[k]["desc"]) for k in ("P", "Q", "W", "E", "R") if kit and kit.get(k)]
+    try:
+        e["order"] = adv.skill_order(cid) or []
+    except Exception:  # noqa
+        e["order"] = []
+    combos, style, auto = [], "", False
+    if cid in COMBOS:
+        combos, style = COMBOS[cid]
+        en = COMBOS_EN.get(cid) if LANG == "en" else None
+        if en:
+            notes = en.get("notes", [])
+            style = en.get("style", style)
+            combos = [(k, notes[i] if i < len(notes) else n) for i, (k, n) in enumerate(combos)]
+    elif kit:
+        try:
+            role = "mage" if "Mage" in e["tags"] else "adc" if "Marksman" in e["tags"] else \
+                "tank" if "Tank" in e["tags"] else "support" if "Support" in e["tags"] else \
+                "assassin" if "Assassin" in e["tags"] else "fighter"
+            combos, auto = adv.auto_combo(kit, role), True
+            style = tr("新英雄，连招按技能描述推导，仅供参考")
+        except Exception:  # noqa
+            combos = []
+    e["combos"] = []
+    for k, note in combos[:3]:
+        try:
+            txt = adv.combo_text(k, kit)
+        except Exception:  # noqa
+            txt = k
+        e["combos"].append((k.replace(">", " → "), txt if txt != k else "", note))
+    e["style"], e["auto"] = style, auto
+    try:
+        sp = adv.spells_pick(cid)
+        sn = (adv.stats.spell_names or {}) if adv.stats else {}
+        e["spells"] = [sn.get(i, SPELL_NAMES.get(i, str(i))) for i in sp] if sp else []
+    except Exception:  # noqa
+        e["spells"] = []
+    try:
+        blocks = adv.item_set_for(cid) or []
+        e["items"] = [(t, [gd.item_name(i) for i in its[:4]]) for t, its in blocks]
+    except Exception:  # noqa
+        e["items"] = []
+    e["augs"] = {}
+    try:
+        adv.set_mode("aram")
+        cs = adv.stats.get(c.get("key")) if adv.stats and c.get("key") else None
+        seen, rows = set(), []
+        for a in adv.aug_index.values():
+            if a.get("id") in seen:
+                continue
+            seen.add(a.get("id"))
+            de = adv.data_effect_aug(a, cs, 1, [], c.get("key"))
+            if de.get("has") and (de.get("n") or 0) >= 300:
+                rows.append((de["d"], a, de))
+        rows.sort(key=lambda r: -r[0])
+        for r in (2, 1, 0):
+            top = [(a["name"], d, de.get("n") or 0, a.get("desc") or "") for d, a, de in rows
+                   if a.get("rarity", 0) == r and d > 0][:6]
+            if top:
+                e["augs"][r] = top
+    except Exception:  # noqa
+        log_crash("codex augs failed", sys.exc_info())
+    return e
+
+
+def open_codex(master, adv, start_cid=None, standalone=False):
+    """英雄图鉴视窗。master：主视窗（Tk 或 Toplevel 的父亲）"""
+    import tkinter as tk
+    BG, CARD, LINE, FG, SUB, ACC, GOOD, BAD = "#10141a", "#171d25", "#263040", "#e8edf2", "#93a1b0", "#3fd0e0", "#5ad19a", "#ef6b6b"
+    fam = "Microsoft YaHei UI" if sys.platform.startswith("win") else "PingFang SC" if sys.platform == "darwin" else "Noto Sans CJK SC"
+    F = {"h1": (fam, 17, "bold"), "h2": (fam, 12, "bold"), "b": (fam, 10), "s": (fam, 9), "k": (fam, 10, "bold")}
+    w = master if standalone else tk.Toplevel(master)
+    w.title(tr("海斗助手 · 英雄图鉴"))
+    w.configure(bg=BG)
+    w.geometry("980x680")
+    w.minsize(720, 460)
+    if not standalone:
+        try:
+            w.attributes("-topmost", True)
+        except tk.TclError:
+            pass
+    left = tk.Frame(w, bg=BG, width=250)
+    left.pack(side="left", fill="y")
+    left.pack_propagate(False)
+    q = tk.StringVar()
+    ent = tk.Entry(left, textvariable=q, bg=CARD, fg=FG, insertbackground=FG, relief="flat", font=F["b"])
+    ent.pack(fill="x", padx=10, pady=(12, 6), ipady=6)
+    tk.Label(left, text=tr("搜英雄（名字或称号）· 按海斗胜率排"), bg=BG, fg=SUB, font=F["s"], anchor="w").pack(fill="x", padx=10)
+    lb = tk.Listbox(left, bg=CARD, fg=FG, selectbackground="#1f4a52", selectforeground=FG, relief="flat",
+                    highlightthickness=0, font=F["b"], activestyle="none", exportselection=False)
+    lb.pack(fill="both", expand=True, padx=10, pady=(6, 12))
+    tk.Frame(w, bg=LINE, width=1).pack(side="left", fill="y")
+    right = tk.Frame(w, bg=BG)
+    right.pack(side="left", fill="both", expand=True)
+    cv = tk.Canvas(right, bg=BG, highlightthickness=0)
+    sb = tk.Scrollbar(right, orient="vertical", command=cv.yview)
+    cv.configure(yscrollcommand=sb.set)
+    sb.pack(side="right", fill="y")
+    cv.pack(side="left", fill="both", expand=True)
+    body = tk.Frame(cv, bg=BG)
+    win_id = cv.create_window(0, 0, window=body, anchor="nw")
+    body.bind("<Configure>", lambda e_: cv.configure(scrollregion=cv.bbox("all")))
+    cv.bind("<Configure>", lambda e_: cv.itemconfigure(win_id, width=e_.width))
+
+    def wheel(ev):
+        d = -1 if (getattr(ev, "delta", 0) > 0 or getattr(ev, "num", 0) == 4) else 1
+        cv.yview_scroll(d * (1 if sys.platform == "darwin" else 3), "units")
+    for wd in (cv, body):
+        wd.bind_all("<MouseWheel>", wheel) if standalone else wd.bind("<MouseWheel>", wheel)
+    cv.bind("<Enter>", lambda e_: w.bind_all("<MouseWheel>", wheel))
+    st = {"list": codex_champs(adv), "shown": [], "cache": {}, "cur": None}
+
+    def fill(*_):
+        s = q.get().strip().lower()
+        st["shown"] = [r for r in st["list"] if not s or s in r[1].lower() or s in r[2].lower() or s in r[0].lower()]
+        lb.delete(0, "end")
+        for cid, name, title, wr, n in st["shown"]:
+            lb.insert("end", "{0:<6}  {1}".format(name, "{0:.1f}%".format(wr * 100) if n else "—"))
+    q.trace_add("write", fill)
+
+    def wrap_label(parent, text, font, fg, pad=(0, 0)):
+        lab = tk.Label(parent, text=text, bg=parent["bg"], fg=fg, font=font, justify="left", anchor="w")
+        lab.pack(fill="x", pady=pad)
+        lab.bind("<Configure>", lambda e_, l_=lab: l_.config(wraplength=max(200, e_.width - 4)))
+        return lab
+
+    def section(title):
+        tk.Frame(body, bg=LINE, height=1).pack(fill="x", padx=18, pady=(14, 0))
+        f = tk.Frame(body, bg=BG)
+        f.pack(fill="x", padx=18, pady=(8, 0))
+        tk.Label(f, text=title, bg=BG, fg=ACC, font=F["h2"], anchor="w").pack(fill="x")
+        return f
+
+    def render(e):
+        for ch in body.winfo_children():
+            ch.destroy()
+        head = tk.Frame(body, bg=BG)
+        head.pack(fill="x", padx=18, pady=(16, 0))
+        tk.Label(head, text="{0}  {1}".format(e["name"], e["title"]), bg=BG, fg=FG, font=F["h1"], anchor="w").pack(fill="x")
+        bits = []
+        if e.get("wr") and e.get("n"):
+            bits.append(tr("海斗胜率 {0:.1f}%（{1}）").format(e["wr"] * 100, Advisor.fmt_n(e["n"])))
+        if e.get("spells"):
+            bits.append(tr("召唤师技能：{0}").format(" ＋ ".join(e["spells"])))
+        if bits:
+            tk.Label(head, text="   ".join(bits), bg=BG, fg=SUB, font=F["s"], anchor="w").pack(fill="x", pady=(2, 0))
+        f = section(tr("加点和连招"))
+        if e["order"]:
+            wrap_label(f, tr("加点：主 {0}（6 / 11 / 16 级先升 R）").format(" > ".join(e["order"])), F["k"], FG, (4, 2))
+        for k, txt, note in e["combos"]:
+            wrap_label(f, txt or k, F["k"], FG, (6, 0))
+            if note:
+                wrap_label(f, note, F["s"], SUB)
+        if e["style"]:
+            wrap_label(f, tr("玩法：") + e["style"], F["b"], FG, (8, 0))
+        if not (e["order"] or e["combos"] or e["style"]):
+            wrap_label(f, tr("没有资料"), F["s"], SUB)
+        f = section(tr("技能"))
+        if e["kit"]:
+            for k, name, desc in e["kit"]:
+                row = tk.Frame(f, bg=BG)
+                row.pack(fill="x", pady=(6, 0))
+                tk.Label(row, text=tr("被动") if k == "P" else k, bg=CARD, fg=ACC, font=F["k"], width=4).pack(side="left", anchor="n")
+                col = tk.Frame(row, bg=BG)
+                col.pack(side="left", fill="x", expand=True, padx=(8, 0))
+                wrap_label(col, name, F["k"], FG)
+                wrap_label(col, desc, F["s"], SUB)
+        else:
+            wrap_label(f, tr("技能说明要连网下载（第一次看这个英雄时），稍后再点一次"), F["s"], SUB)
+        f = section(tr("推荐出装（国服 / 网上数据，同一件比较）"))
+        if e["items"]:
+            for t, names in e["items"]:
+                row = tk.Frame(f, bg=BG)
+                row.pack(fill="x", pady=(4, 0))
+                tk.Label(row, text=t, bg=BG, fg=SUB, font=F["s"], width=8, anchor="w").pack(side="left")
+                wrap_label(row, "  ·  ".join(names), F["b"], FG)
+        else:
+            wrap_label(f, tr("出装数据还在下载，稍后再点一次"), F["s"], SUB)
+        f = section(tr("推荐增幅（这个英雄拿了比平均高多少，样本够多才列）"))
+        if e["augs"]:
+            for r in (2, 1, 0):
+                rows = e["augs"].get(r)
+                if not rows:
+                    continue
+                tk.Label(f, text=tr(CODEX_RARITY[r]), bg=BG, fg=SUB, font=F["s"], anchor="w").pack(fill="x", pady=(6, 0))
+                for name, d, n, desc in rows:
+                    row = tk.Frame(f, bg=BG)
+                    row.pack(fill="x")
+                    tk.Label(row, text="{0:+.1f}%".format(d * 100), bg=BG, fg=GOOD if d > 0 else BAD,
+                             font=F["k"], width=7, anchor="e").pack(side="left")
+                    tk.Label(row, text=name, bg=BG, fg=FG, font=F["k"], anchor="w").pack(side="left", padx=(8, 6))
+                    tk.Label(row, text=Advisor.fmt_n(n), bg=BG, fg=SUB,
+                             font=F["s"], anchor="w").pack(side="left")
+        else:
+            wrap_label(f, tr("增幅数据还在下载，稍后再点一次"), F["s"], SUB)
+        tk.Label(body, text=tr("数据：AramHex（国服，CC BY-NC 4.0）、ARAMKit、Riot Data Dragon"), bg=BG, fg=SUB,
+                 font=F["s"], anchor="w").pack(fill="x", padx=18, pady=(18, 18))
+        cv.yview_moveto(0)
+
+    def show(cid):
+        st["cur"] = cid
+        if cid in st["cache"]:
+            render(st["cache"][cid])
+            return
+        for ch in body.winfo_children():
+            ch.destroy()
+        tk.Label(body, text=tr("读取中…"), bg=BG, fg=SUB, font=F["b"]).pack(padx=18, pady=18, anchor="w")
+
+        def work():
+            try:
+                e = codex_entry(adv, cid)
+            except Exception:  # noqa
+                log_crash("codex entry failed", sys.exc_info())
+                return
+            done = bool(e["kit"] and e["items"] and e["augs"])
+
+            def ui():
+                if done:
+                    st["cache"][cid] = e
+                if st["cur"] == cid:
+                    render(e)
+            try:
+                w.after(0, ui)
+            except Exception:  # noqa
+                pass
+        threading.Thread(target=work, daemon=True, name="codex").start()
+
+    def pick(_=None):
+        sel = lb.curselection()
+        if sel and sel[0] < len(st["shown"]):
+            show(st["shown"][sel[0]][0])
+    lb.bind("<<ListboxSelect>>", pick)
+    fill()
+    first = start_cid if start_cid and adv.gd.champ(start_cid) else (st["shown"][0][0] if st["shown"] else None)
+    if first:
+        idx = next((i for i, r in enumerate(st["shown"]) if r[0].lower() == str(first).lower()), 0)
+        lb.selection_set(idx)
+        lb.see(idx)
+        show(st["shown"][idx][0])
+    ent.focus_set()
+    return w
+
+
+
 def run_overlay(engine, alpha=0.92, scanner=None, scale=None):
     """紧凑悬浮窗：出装 / 增幅 / 玩法 三个分页，一次只看一页；平时收成一行。"""
     import tkinter as tk
@@ -14139,6 +14418,8 @@ def run_overlay(engine, alpha=0.92, scanner=None, scale=None):
         txt.pack(fill="both", expand=True)
         st["hold_until"] = time.time() + 3
     menu.add_command(label=tr("我的战绩…"), command=open_stats)
+    menu.add_command(label=tr("英雄图鉴…"), command=lambda: (st.__setitem__("hold_until", time.time() + 3),
+                                                        open_codex(root, engine.advisor, (getattr(engine, "cur_game", None) or {}).get("champ"))))
 
     def open_weekly(offset_first=0):
         """每周战报（这周到目前为止 + 上周）"""
@@ -15147,6 +15428,7 @@ def main():
     _install_github_token()
     ap = argparse.ArgumentParser(description=tr("海斗助手：海克斯大乱斗实时出装/增幅推荐"))
     ap.add_argument("--mock", action="store_true", help=tr("使用模拟对局演示"))
+    ap.add_argument("--codex", action="store_true", help=tr("只打开英雄图鉴（技能、连招、出装、增幅）"))
     ap.add_argument("--console", action="store_true", help=tr("控制台文字模式"))
     ap.add_argument("--lang", default=None, help="数据语言（和游戏客户端一致）：zh_MY（默认）/ zh_TW / zh_CN / en_US …")
     ap.add_argument("--ui-lang", choices=["zh", "en"], default=None, help="界面语言 / interface language: zh / en")
@@ -15181,7 +15463,7 @@ def main():
     cfg = load_ui_cfg()
     set_lang(args.ui_lang or cfg.get("ui_lang", "zh"))
     args.lang = args.lang or cfg.get("data_lang") or default_data_lang(LANG)
-    if sys.platform.startswith("win") and not args.mock:
+    if sys.platform.startswith("win") and not args.mock and not args.codex:
         # 只开一个（2.14.2）：重新打开时旧的还开着，两个一起收集 / 一起刷新，电脑和客户端都会卡
         try:
             import ctypes
@@ -15227,6 +15509,12 @@ def main():
     started_offline, STARTUP_OFFLINE["on"] = STARTUP_OFFLINE["on"], False
     if not started_offline:
         clean_old_cache(data_versions(gd, stats))
+    if args.codex:                                 # 5.22：只开英雄图鉴
+        import tkinter as tk
+        root = tk.Tk()
+        open_codex(root, Advisor(gd, stats), standalone=True)
+        root.mainloop()
+        return
     source = MockGame() if args.mock else LiveSource()
     engine = Engine(gd, source, args.interval, stats)
     scanner = None
