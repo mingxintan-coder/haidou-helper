@@ -106,6 +106,9 @@ button,input{font:inherit;color:inherit}
 [data-tip]{cursor:pointer}
 .row[data-tip]:active,.pill[data-tip]:active,.ki[data-tip]:active{opacity:.7}
 .tipdot{font-size:12px;color:var(--hex);margin-left:4px}
+.why{font-size:13px;color:var(--sub);line-height:1.6;margin-top:2px}
+.whybox{margin-top:12px;padding:10px 12px;border-radius:10px;background:color-mix(in srgb,var(--hex) 10%,transparent);border-left:3px solid var(--hex);font-size:14px}
+.whybox b{color:var(--hex)}
 .shade{position:fixed;inset:0;z-index:30;background:rgba(4,8,14,.55);display:none}
 .shade.on{display:block}
 .sheet{position:fixed;z-index:31;left:0;right:0;bottom:0;max-height:78vh;overflow-y:auto;background:var(--panel);border-top:2px solid var(--gold);border-radius:18px 18px 0 0;padding:18px max(5vw,18px) 28px;transform:translateY(105%);transition:transform .22s ease}
@@ -159,8 +162,9 @@ function kit(c){
     <h4 data-tip="s:${esc(a.k)}">${esc(a.n)} ${a.cd?`<small>冷却 ${esc(a.cd)} 秒</small>`:''}</h4><p>${esc(a.d)}</p></div></div>`).join('');
 }
 function builds(c){
-  const core=c.cores.map((b,i)=>`<div class="row"><div class="build">${b.items.map((n,j)=>(j?'<span class="arr">→</span>':'')+`<span class="pill" data-tip="i:${esc(n)}">${ic('items',(b.ic||[])[j],24)}${esc(n)}</span>`).join('')}</div>
-    <span class="n">${pct(b.wr)} · ${games(b.g)}</span></div>`).join('');
+  const W=c.why||{core:[],item:{},aug:{}};
+  const core=c.cores.map((b,i)=>`<div class="row" style="flex-wrap:wrap"><div class="build">${b.items.map((n,j)=>(j?'<span class="arr">→</span>':'')+`<span class="pill" data-tip="i:${esc(n)}">${ic('items',(b.ic||[])[j],24)}${esc(n)}</span>`).join('')}</div>
+    <span class="n">${pct(b.wr)} · ${games(b.g)}</span>${W.core[i]?`<div class="why" style="flex-basis:100%">${esc(W.core[i])}</div>`:''}</div>`).join('');
   const pop=c.boots.map(b=>`<div class="row" data-tip="i:${esc(b.n)}"><span class="an">${ic('items',b.i,28)}${esc(b.n)}</span><span class="n">${pct(b.wr)} · ${games(b.g)}</span></div>`).join('');
   return `<div class="box">${core||'没有数据'}</div><p class="note" style="margin:12px 0 6px">最常出的装备（局末持有；赢的局通常装备多，胜率只看谁高谁低）</p><div class="box">${pop||'没有数据'}</div>`;
 }
@@ -187,8 +191,8 @@ function show(id,push){
   <section class="sec"><h3>召唤师技能</h3><div class="box build">${c.spells.map(s=>`<span class="pill">${esc(s)}</span>`).join('<span class="arr">＋</span>')||'没有数据'}</div></section>
   <section class="sec" id="s-combo"><h3>连招和玩法</h3>${combos(c)}</section>
   <section class="sec" id="s-kit"><h3>技能</h3><p class="note">点技能、装备或增幅看详细介绍</p>${kit(c)}</section>
-  <section class="sec" id="s-build"><h3>推荐出装</h3><p class="note">前三件的组合，按胜率（往英雄平均收缩后）排</p>${builds(c)}</section>
-  <section class="sec" id="s-aug"><h3>推荐增幅</h3><p class="note">拿了比这个英雄平均胜率高多少（1000 局以上、按局数收缩）</p>${augs(c)}</section>
+  <section class="sec" id="s-build"><h3>推荐出装</h3><p class="note">前三件的组合，按胜率（往英雄平均收缩后）排；点装备看为什么出它</p>${builds(c)}</section>
+  <section class="sec" id="s-aug"><h3>推荐增幅</h3><p class="note">拿了比这个英雄平均胜率高多少（1000 局以上、按局数收缩）；点增幅看为什么推荐</p>${augs(c)}</section>
   <p class="foot">数据：英雄 / 增幅 / 出装来自 AramHex 国服 ${esc(META.ah_patch)}（${esc(META.ah_window)}，${games(META.ah_games||0)}，CC BY-NC 4.0）；技能、装备和英雄图标来自 Riot Data Dragon ${esc(META.ver)}（马来西亚中文）；增幅图标取自 DeepARAM（MIT）。连招为海斗助手整理。非 Riot 官方。</p>`;
   card.classList.add('on');card.scrollTop=0;
   if(window.innerWidth>=900)window.scrollTo({top:0});
@@ -212,11 +216,12 @@ function tip(spec,el){
   if(t==='i'){const d=DET.items[key]||{};
     const idx=(()=>{for(const c of DATA){for(const b of c.cores){const j=b.items.indexOf(key);if(j>=0)return b.ic[j]}for(const b of c.boots)if(b.n===key)return b.i}return -1})();
     h=`<div class="sh-h">${ic('items',idx,64)}<div><h4>${esc(key)}</h4><div class="t">${d.g?esc(d.g+' 金币'):''}${d.pt?' · '+esc(d.pt):''}</div></div><button class="close" data-x aria-label="关闭">×</button></div>
+    ${cur&&cur.why&&cur.why.item[key]?`<div class="whybox"><b>为什么${esc(cur.name)}出它：</b>${esc(cur.why.item[key])}</div>`:''}
     <div class="body">${esc(d.d||'没有说明')}</div>`}
   if(t==='a'){const d=DET.augs[key]||{};let idx=-1;for(const c of DATA){for(const r in c.augs)for(const a of c.augs[r])if(a[0]===key)idx=a[3];for(const a of c.avoid)if(a[0]===key)idx=a[3];if(idx>=0)break}
     let line='';if(cur){for(const r in cur.augs)for(const a of cur.augs[r])if(a[0]===key)line=`${esc(cur.name)}拿它：比平均胜率 ${sgn(a[1])}（${games(a[2])}）`;for(const a of cur.avoid)if(a[0]===key)line=`${esc(cur.name)}拿它：比平均胜率 ${sgn(a[1])}（${games(a[2])}）`}
     h=`<div class="sh-h">${ic('augs',idx,64)}<div><h4>${esc(key)}</h4><div class="t"><span class="rar r${d.r??0}" style="margin:0">${RN[d.r??0]}</span></div></div><button class="close" data-x aria-label="关闭">×</button></div>
-    ${line?`<div class="facts"><span class="fact">${line}</span></div>`:''}<div class="body">${esc(d.d||'没有中文说明')}</div>
+    ${line?`<div class="facts"><span class="fact">${line}</span></div>`:''}${cur&&cur.why&&cur.why.aug[key]?`<div class="whybox"><b>${(cur.avoid||[]).some(a=>a[0]===key)?'为什么别拿：':'为什么推荐：'}</b>${esc(cur.why.aug[key])}</div>`:''}<div class="body">${esc(d.d||'没有中文说明')}</div>
     ${d.en?`<details class="en"><summary>英文原文（有具体数值）</summary><p>${esc(d.enn)}：${esc(d.en)}</p></details>`:''}`}
   if(!h)return;
   const sh=$('#sheet');sh.innerHTML=h;sh.scrollTop=0;sh.classList.add('on');$('#shade').classList.add('on');sh.focus();

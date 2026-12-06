@@ -158,3 +158,38 @@ with open('data.json','w',encoding='utf-8') as f:
     f.write('[\n'+',\n'.join(json.dumps(x,ensure_ascii=False,separators=(',',':')) for x in rows)+'\n]\n')
 print("details: items",len(ITEM),"augs",len(AUG),"aug zh",meta['n_aug_desc'],"aug en",sum(1 for v in AUG.values() if v['en']), os.path.getsize('data.json'))
 print([ (k,v) for k,v in list(AUG.items())[:2]]); print(list(ITEM.items())[0])
+
+# ---------- 选择理由 ----------
+import importlib, reasons; importlib.reload(reasons)
+for x in out:
+    c=C[x['id']]; p=reasons.champ_profile(c); base=x['wr']
+    p['items']={n for bb in x['cores'] for n in bb['items']}|{bb['n'] for bb in x['boots']}
+    why={"core":[],"item":{},"aug":{}}
+    for b in x['cores']:
+        why["core"].append(reasons.core_reason(p,b['items'],items,byname,b['wr'],b['g'],base))
+    for b in x['boots']:
+        it=items.get(byname.get(b['n']),{})
+        why["item"][b['n']]=reasons.item_reason(p,it,b['n'],b['wr'],b['g'],base)
+    for b in x['cores']:
+        for n in b['items']:
+            if n not in why["item"]:
+                why["item"][n]=reasons.item_reason(p,items.get(byname.get(n),{}),n)
+    for r in x['augs']:
+        for a in x['augs'][r]:
+            d=AUG.get(a[0],{}); why["aug"][a[0]]=reasons.aug_reason(p,a[0],d.get('d',''),d.get('en',''),a[1],a[2],True)
+    for a in x['avoid']:
+        d=AUG.get(a[0],{}); why["aug"][a[0]]=reasons.aug_reason(p,a[0],d.get('d',''),d.get('en',''),a[1],a[2],False)
+    x['why']=why
+rows=[{"meta":meta},{"items":ITEM,"augs":AUG}]+out
+with open('data.json','w',encoding='utf-8') as f:
+    f.write('[\n'+',\n'.join(json.dumps(x,ensure_ascii=False,separators=(',',':')) for x in rows)+'\n]\n')
+print("with reasons", os.path.getsize('data.json'))
+for cid in ['Yasuo','Ahri','Sona','Malphite']:
+    x=next(y for y in out if y['id']==cid); w=x['why']
+    print('==',x['name']); print(' core:',w['core'][0]); 
+    for k,v in list(w['item'].items())[:3]: print(' item',k,':',v)
+    for k,v in list(w['aug'].items())[:4]: print(' aug',k,':',v)
+    if x['avoid']: print(' avoid',x['avoid'][0][0],':',w['aug'][x['avoid'][0][0]])
+generic=sum(1 for x in out for v in x['why']['aug'].values() if '效果偏通用' in v); total=sum(len(x['why']['aug']) for x in out)
+print('generic aug reasons',generic,'/',total)
+gi=sum(1 for x in out for v in x['why']['item'].values() if '最多人出的装备之一' in v); ti=sum(len(x['why']['item']) for x in out); print('generic item',gi,'/',ti)
